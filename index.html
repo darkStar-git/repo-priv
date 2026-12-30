@@ -82,7 +82,7 @@ dialog input,#rcard{width:100%;margin:12px 0}
     <button id="vbtn">Conferir cartela</button>
     <button id="tv">Modo telão</button>
     <button id="full">Tela cheia</button>
-    <select id="mode" aria-label="Quantidade de números"><option value="50">50 números</option><option value="75">75 números</option><option value="90">90 números</option></select>
+    <select id="mode" aria-label="Quantidade de números"><option value="50">50 números</option><option value="75">75 números</option><option value="100">100 números</option></select>
     <button id="reset">Reiniciar</button>
     <small>S = Sortear • C = Conferir • R = Reiniciar • T = Telão • Q = QR code • F = Tela cheia • ESC = Sair</small>
   </div>
@@ -127,7 +127,7 @@ dialog input,#rcard{width:100%;margin:12px 0}
   <button class="main" data-c="draw">Sortear</button>
   <button data-c="tv" id="rtv">Ligar modo telão</button>
   <div><input id="rcard" inputmode="decimal" autocomplete="off" placeholder="Conferir cartela: 5, 18, 33" aria-label="Números da cartela"><div id="rout"></div></div>
-  <select id="rmode" aria-label="Quantidade de números"><option value="50">50 números</option><option value="75">75 números</option><option value="90">90 números</option></select>
+  <select id="rmode" aria-label="Quantidade de números"><option value="50">50 números</option><option value="75">75 números</option><option value="100">100 números</option></select>
   <button data-c="reset">Reiniciar</button>
 </section>
 
@@ -2508,7 +2508,7 @@ function host(){
   const s=store.get('bingo')||{max:75,drawn:[],tv:false};
   const id=store.get('bingo-id')||{room:'luckybingo-'+token(),key:token()};
   store.set('bingo-id',id);
-  const conns=new Map(),pconns=new Map();s.players||={};let lock=0,busy=0,hide;
+  const conns=new Map(),pconns=new Map();s.players||={};if(s.max===90){s.max=100;Object.values(s.players).forEach(p=>{p.card=makeCard(100);delete p.claim})}let lock=0,busy=0,hide;
   const link=()=>location.origin+location.pathname+'#'+id.room+'.'+id.key;
   const state=()=>({max:s.max,drawn:s.drawn,tv:s.tv,busy});
   const pstate=pid=>({max:s.max,drawn:s.drawn,busy,card:s.mode==='cards'?s.players[pid]?.card:null,claim:s.players[pid]?.claim});
@@ -2561,7 +2561,7 @@ function host(){
       hide=setTimeout(()=>fx.hidden=true,4000)},1800);
   }
   const reset=()=>{if(busy)return;s.drawn=[];Object.values(s.players).forEach(p=>{p.card=makeCard(s.max);delete p.claim});$('fx').hidden=true;render()};
-  const setMax=m=>{if(busy||![50,75,90].includes(m))return render();s.max=m;reset()};
+  const setMax=m=>{if(busy||![50,75,100].includes(m))return render();s.max=m;reset()};
   $('fx').onclick=()=>{if(!busy)$('fx').hidden=true};
   const verify=()=>{$('card').value='';render();$('chk').showModal()};
   $('vbtn').onclick=verify;$('card').oninput=render;
