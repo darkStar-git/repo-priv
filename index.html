@@ -42,8 +42,8 @@ dialog input,#rcard{width:100%;margin:12px 0}
 #pnum{font-size:3rem;min-height:1.3em}
 #pcard{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 #pcard>*{aspect-ratio:1;display:grid;place-content:center;border-radius:10px;background:var(--card);font-size:1.4rem;font-weight:800}
-#pcard h3{color:var(--bg);background:var(--c)}#pcard i.on{background:var(--hot);color:var(--bg)}
-#players,#win{grid-column:1/-1;text-align:center}#win{font-size:2rem;font-weight:800;color:var(--hot)}
+#pcard h3{color:var(--bg);background:var(--c)}#pcard button{padding:0;touch-action:manipulation}#pcard button.on{background:var(--hot);color:var(--bg)}
+#players{grid-column:1/-1;text-align:center}#win{position:fixed;left:0;right:0;bottom:0;z-index:4;padding:18px;background:var(--card);border-top:4px solid var(--hot);text-align:center;font-size:2rem;font-weight:800;color:var(--hot)}
 #pqr{background:#fff;padding:14px;width:min(320px,100%);margin:16px auto;border-radius:12px}#pqr svg{display:block;width:100%;height:auto}
 #qr{background:#fff;padding:14px;width:248px;height:248px;margin:16px auto;border-radius:12px}
 #fx{position:fixed;inset:0;z-index:5;display:grid;place-content:center;background:#100a2e;cursor:pointer}
@@ -118,6 +118,7 @@ dialog input,#rcard{width:100%;margin:12px 0}
   <div id="join"><input id="pname" maxlength="20" placeholder="Seu nome"> <button class="main" id="enter">Entrar</button></div>
   <h2 id="pnum"></h2>
   <div id="pcard"></div>
+  <button class="main" id="claim" hidden>BINGO!</button>
 </section>
 <section id="remote">
   <p id="rstatus" aria-live="polite">Conectando...</p>
@@ -2471,21 +2472,32 @@ function player(room){
   document.body.classList.add('is-play');
   let pid=store.get('bingo-pid');if(!pid){pid=token();store.set('bingo-pid',pid)}
   let peer,conn,seen=0,started=0,name=store.get('bingo-name')||'';
+  let shown='',warn=0;
+  // Só o participante marca; redesenha apenas quando a cartela muda
+  function draw(card){
+    const k=card.join();if(k===shown)return;shown=k;
+    let m=store.get('bingo-marks');if(m?.card!==k)m={card:k,n:[]};
+    $('pcard').innerHTML=[...'BINGO'].map((l,i)=>'<h3 style="--c:'+COL[i]+'">'+l+'</h3>').join('')+card.map(v=>{const on=!v||m.n.includes(v);return '<button data-v="'+v+'" class="'+(on?'on':'')+'" aria-pressed="'+on+'">'+(v||'★')+'</button>'}).join('');
+    $('pcard').onclick=e=>{const v=+e.target.dataset.v;if(!v)return;const on=e.target.classList.toggle('on');e.target.setAttribute('aria-pressed',on);
+      m.n=on?[...m.n,v]:m.n.filter(x=>x!==v);store.set('bingo-marks',m)};
+  }
   function connect(){
     peer?.destroy();seen=0;started=Date.now();$('pstatus').textContent='Conectando...';
     peer=new Peer();
     peer.on('open',()=>{conn=peer.connect(room,{metadata:{pid,name},reliable:true});
       conn.on('data',st=>{seen=Date.now();$('join').hidden=true;
-        if(!st.card){$('pstatus').textContent='Esta partida está sem cartelas';$('pcard').innerHTML='';$('pnum').textContent='';return}
+        $('claim').hidden=!st.card;if(st.no)warn=Date.now()+5000;
+        if(!st.card){shown='';$('pstatus').textContent='Esta partida está sem cartelas';$('pcard').innerHTML='';$('pnum').textContent='';return}
         const n=st.drawn.at(-1);$('pnum').textContent=st.busy?'Sorteando...':n?letter(n,st.max)+' '+n:'';
-        $('pstatus').textContent=name+': '+status5(st.card,st.drawn).text;
-        $('pcard').innerHTML=[...'BINGO'].map((l,i)=>'<h3 style="--c:'+COL[i]+'">'+l+'</h3>').join('')+st.card.map(v=>'<i class="'+(!v||st.drawn.includes(v)?'on':'')+'">'+(v||'★')+'</i>').join('')});
+        $('pstatus').textContent=Date.now()<warn?'Conferido: ainda não fechou linha nem cartela':st.claim?name+': '+st.claim+' confirmado!':name+': toque nos números para marcar';
+        draw(st.card)});
     });
   }
   const start=()=>{name=$('pname').value.trim();if(!name)return $('pname').focus();store.set('bingo-name',name);$('join').hidden=true;connect();
     navigator.wakeLock?.request('screen').catch(()=>{});
     setInterval(()=>{if(document.hidden)return;if(seen&&Date.now()-seen<9000)conn.send({c:'ping'});else if(Date.now()-started>9000)connect()},3000)};
   $('pname').value=name;$('enter').onclick=start;
+  $('claim').onclick=()=>{if(conn?.open)conn.send({c:'claim'})};
 }
 // Toque duplo para ações que apagam o sorteio
 function sure(btn,fn){if(btn.dataset.sure){clearTimeout(btn.t);btn.textContent=btn.dataset.sure;delete btn.dataset.sure;fn();return}
@@ -2499,7 +2511,7 @@ function host(){
   const conns=new Map(),pconns=new Map();s.players||={};let lock=0,busy=0,hide;
   const link=()=>location.origin+location.pathname+'#'+id.room+'.'+id.key;
   const state=()=>({max:s.max,drawn:s.drawn,tv:s.tv,busy});
-  const pstate=pid=>({max:s.max,drawn:s.drawn,busy,card:s.mode==='cards'?s.players[pid]?.card:null});
+  const pstate=pid=>({max:s.max,drawn:s.drawn,busy,card:s.mode==='cards'?s.players[pid]?.card:null,claim:s.players[pid]?.claim});
   const send=()=>{conns.forEach((_,c)=>c.open&&c.send(state()));pconns.forEach((c,pid)=>c.open&&c.send(pstate(pid)))};
   function join(c){
     const {pid,name}=c.metadata;
@@ -2508,14 +2520,18 @@ function host(){
       if(s.mode!=='cards')return c.send({card:null});
       s.players[pid]||={name:String(name).slice(0,20),card:makeCard(s.max)};
       pconns.set(pid,c);render();
-      c.on('data',()=>c.send(pstate(pid)));
+      c.on('data',m=>{const p=s.players[pid];
+        if(m.c==='claim'&&s.mode==='cards'&&p){const r=status5(p.card,s.drawn);
+          if(r.miss&&!r.line)return c.send({...pstate(pid),no:true});
+          p.claim=r.miss?'Linha':'BINGO';render();return}
+        c.send(pstate(pid))});
     });
   }
   function renderPlayers(){
-    const cards=s.mode==='cards',list=cards?Object.values(s.players).map(p=>({name:esc(p.name),...status5(p.card,s.drawn)})).sort((a,b)=>a.miss-b.miss):[];
-    const full=list.filter(p=>!p.miss),lines=list.filter(p=>p.line&&p.miss);
+    const cards=s.mode==='cards',list=cards?Object.values(s.players).map(p=>({name:esc(p.name),claim:p.claim})):[];
+    const full=list.filter(p=>p.claim==='BINGO'),lines=list.filter(p=>p.claim==='Linha');
     $('cards').hidden=$('players').hidden=!cards;
-    $('players').innerHTML='<h2>Participantes: '+list.length+'</h2><div class="chips">'+list.map(p=>'<i>'+p.name+': '+p.text+'</i>').join('')+'</div>';
+    $('players').innerHTML='<h2>Participantes: '+list.length+'</h2><div class="chips">'+list.map(p=>'<i>'+p.name+(p.claim?': '+p.claim+' conferido':'')+'</i>').join('')+'</div>';
     $('win').innerHTML=full.length?'BINGO! '+full.map(p=>p.name).join(', '):lines.length?'Linha: '+lines.map(p=>p.name).join(', '):'';
     $('win').hidden=!(full.length||lines.length);
     $('pmsg').textContent=list.length+' participante(s): '+list.map(p=>p.name.replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(n))).join(', ');
@@ -2544,7 +2560,7 @@ function host(){
       fx.style.setProperty('--c',color(n,s.max));void fx.offsetWidth;fx.classList.add('flash');render();
       hide=setTimeout(()=>fx.hidden=true,4000)},1800);
   }
-  const reset=()=>{if(busy)return;s.drawn=[];Object.values(s.players).forEach(p=>p.card=makeCard(s.max));$('fx').hidden=true;render()};
+  const reset=()=>{if(busy)return;s.drawn=[];Object.values(s.players).forEach(p=>{p.card=makeCard(s.max);delete p.claim});$('fx').hidden=true;render()};
   const setMax=m=>{if(busy||![50,75,90].includes(m))return render();s.max=m;reset()};
   $('fx').onclick=()=>{if(!busy)$('fx').hidden=true};
   const verify=()=>{$('card').value='';render();$('chk').showModal()};
